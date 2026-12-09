@@ -1,0 +1,182 @@
+// Host tests for HandleNodeBackend with injectable tmp-file nodes.
+// No device access, no AIDL: verifies donor read/write/getHandle/ioctl
+// semantics incl. missing-key vs open-failure and flag sanitization.
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+#include "../src/HandleNodeBackend.h"
+
+namespace {
+
+int gFailures = 0;
+
+void check(bool cond, const char* what) {
+  if (!cond) {
+    std::fprintf(stderr, "FAIL: %s\n", what);
+    ++gFailures;
+  }
+}
+
+std::string makeTempFile(const std::string& content, mode_t mode = 0644) {
+  char tmpl[] = "/tmp/opencode/hf_test_XXXXXX";
+  const int fd = mkstemp(tmpl);
+  if (fd < 0) return {};
+  if (!content.empty()) {
+    ssize_t ignored = ::write(fd, content.data(), content.size());
+    (void)ignored;
+  }
+  ::close(fd);
+  if (mode != 0644) chmod(tmpl, mode);
+  return tmpl;
+}
+
+std::string readWholeFile(const std::string& path) {
+  const int fd = ::open(path.c_str(), O_RDONLY);
+  if (fd < 0) return {};
+  std::string out;
+  char buf[256];
+  ssize_t n;
+  while ((n = ::read(fd, buf, sizeof(buf))) > 0) out.append(buf, static_cast<size_t>(n));
+  ::close(fd);
+  return out;
+}
+
+}  // namespace
+
+int main() {
+  const std::string levelPath = makeTempFile("100\n");
+  const std::string nulPath = makeTempFile(std::string("ab\0cd", 5));
+  const std::string roPath = makeTempFile("x", 0444);
+  const std::string missingPath = "/tmp/opencode/hf_test_does_not_exist";
+  ::unlink(missingPath.c_str());
+
+  HandleNodeBackend backend(HandleNodeBackend::Map{
+      {"battery_level", levelPath},
+      {"with_nul", nulPath},
+      {"readonly_node", roPath},
+      {"gone_node", missingPath},
+  });
+
+  // --- read: mapped node, result = bytes, data = raw content ---
+  {
+    int32_t result = -1;
+    std::string data;
+    const auto st = backend.readNode("battery_level", O_RDONLY, &result, &data);
+    check(!st.missing && st.error == 0, "read mapped: status ok");
+    check(result == 4, "read mapped: result == byte count");
+    check(data == "100\n", "read mapped: data content incl newline");
+  }
+
+  // --- read: embedded NUL truncates data but not result (donor cstr assign) ---
+  {
+    int32_t result = -1;
+    std::string data;
+    const auto st = backend.readNode("with_nul", O_RDONLY, &result, &data);
+    check(!st.missing && st.error == 0, "read nul: status ok");
+    check(result == 5, "read nul: result counts all bytes");
+    check(data == "ab", "read nul: data truncated at NUL");
+  }
+
+  // --- read: unmapped key -> missing ---
+  {
+    int32_t result = 0;
+    std::string data;
+    const auto st = backend.readNode("battery_dod", O_RDONLY, &result, &data);
+    check(st.missing, "read unmapped: missing");
+  }
+
+  // --- read: mapped to nonexistent path -> errno, not missing ---
+  {
+    int32_t result = 0;
+    std::string data;
+    const auto st = backend.readNode("gone_node", O_RDONLY, &result, &data);
+    check(!st.missing && st.error == ENOENT, "read open-fail: ENOENT");
+  }
+
+  // --- read: O_TRUNC in caller flags must be sanitized away ---
+  {
+    int32_t result = 0;
+    std::string data;
+    const auto st = backend.readNode("battery_level", O_RDONLY | O_TRUNC, &result, &data);
+    check(!st.missing && st.error == 0, "read O_TRUNC: status ok");
+    check(readWholeFile(levelPath) == "100\n", "read O_TRUNC: file intact");
+  }
+
+  // --- getHandle: mapped -> valid readable fd; unmapped/open-fail -> missing ---
+  {
+    int fd = -1;
+    const auto st = backend.openHandle("battery_level", O_RDONLY, &fd);
+    check(!st.missing && fd >= 0, "getHandle mapped: fd valid");
+    char buf[16] = {};
+    const ssize_t n = ::read(fd, buf, sizeof(buf) - 1);
+    check(n == 4 && std::string(buf) == "100\n", "getHandle mapped: fd readable");
+    ::close(fd);
+
+    fd = -1;
+    check(backend.openHandle("battery_dod", O_RDONLY, &fd).missing,
+          "getHandle unmapped: missing");
+    check(backend.openHandle("gone_node", O_RDONLY, &fd).missing,
+          "getHandle open-fail: missing (donor -3)");
+  }
+
+  // --- write: mapped writable node; readonly -> errno; unmapped -> missing ---
+  {
+    int32_t written = -1;
+    const auto st = backend.writeNode("battery_level", O_WRONLY | O_TRUNC, "85\n", &written);
+    check(!st.missing && st.error == 0, "write mapped: status ok");
+    check(written == 3, "write mapped: written count");
+    // O_TRUNC is masked out by flag sanitization (by design): the 3 bytes
+    // overwrite the front of "100\n", leaving the trailing '\n' -- proving
+    // the caller's O_TRUNC never reached the node.
+    const std::string content = readWholeFile(levelPath);
+    check(content.size() == 4 && content.compare(0, 3, "85\n") == 0,
+          "write mapped: content updated, O_TRUNC masked");
+
+    check(backend.writeNode("readonly_node", O_WRONLY, "y", &written).error == EACCES ||
+              backend.writeNode("readonly_node", O_WRONLY, "y", &written).error == EPERM,
+          "write readonly: errno");
+    check(backend.writeNode("battery_dod", O_WRONLY, "y", &written).missing,
+          "write unmapped: missing");
+  }
+
+  // --- ioctl on regular file: status ok, result -1 (ENOTTY in-band) ---
+  {
+    int32_t result = 0;
+    int32_t param = 7;
+    const auto st = backend.ioctlNode("battery_level", O_RDONLY, 0x1234, 7, &result, &param);
+    check(!st.missing && st.error == 0, "ioctl regular file: status ok");
+    check(result == -1, "ioctl regular file: result -1");
+    check(backend.ioctlNode("battery_dod", O_RDONLY, 0, 0, &result, &param).missing,
+          "ioctl unmapped: missing");
+  }
+
+  // --- default map: exactly the three live-backed keys ---
+  {
+    const auto def = HandleNodeBackend::defaultMap();
+    check(def.size() == 3, "default map: 3 entries");
+    check(def.count("battery_level") && def.count("power_supply_ac_online") &&
+              def.count("power_supply_usb_online"),
+          "default map: expected keys");
+    check(def.count("battery_dod") == 0 && def.count("battery_ui_level") == 0 &&
+              def.count("usb_input_voltage") == 0 && def.count("remaining_battery_power") == 0 &&
+              def.count("power_supply_pc_port_online") == 0 &&
+              def.count("battery_typical_capacity") == 0,
+          "default map: oplus-only keys absent");
+  }
+
+  for (const std::string& p : {levelPath, nulPath, roPath}) ::unlink(p.c_str());
+
+  if (gFailures == 0) {
+    std::printf("ALL TESTS PASSED\n");
+    return 0;
+  }
+  std::fprintf(stderr, "%d FAILURES\n", gFailures);
+  return 1;
+}

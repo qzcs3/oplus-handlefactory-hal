@@ -1,0 +1,76 @@
+; Reference SELinux CIL fragment for Samsung Galaxy A52s 5G (plat_sepolicy_vers=30.0)
+; HAL-M8: OPlus HandleFactory AIDL HAL (vendor.oplus.hardware.handlefactory.IHandleFactory/default)
+;
+; Stage into target/vendor/etc/selinux/{vendor_sepolicy.cil,vendor_service_contexts,vendor_file_contexts}
+; ONLY when explicitly approved for vendor.img integration.
+;
+; Live labels on R5CR9221AAW (2026-12-09):
+;   /sys/class/power_supply                     u:object_r:sysfs:s0
+;   battery/capacity, ac/online, usb/online     u:object_r:sysfs_battery:s0 (0444 root:root)
+;
+; Donor (Ace 6) uses domain hal_power_stats_default with service
+; hal_oplus_handle_factory_service; we mirror HAL-M9 naming instead.
+; Clients per v13-v15 AVCs: stats (ostats_pullerd), debuglog. Verify the
+; debuglog domain name live (ps -AZ) before staging.
+;
+; --- vendor_service_contexts ---
+; vendor.oplus.hardware.handlefactory.IHandleFactory/default u:object_r:oplus_hal_handlefactory_service:s0
+;
+; --- vendor_file_contexts ---
+; /(vendor|system/vendor|odm)/bin/hw/vendor\.oplus\.hardware\.handlefactory-V1-service u:object_r:oplus_hal_handlefactory_exec:s0
+;
+; --- vendor_sepolicy.cil ---
+; === HAL-M8: OPlus HandleFactory AIDL HAL (V1) ===
+(type oplus_hal_handlefactory)
+(roletype object_r oplus_hal_handlefactory)
+(type oplus_hal_handlefactory_exec)
+(roletype object_r oplus_hal_handlefactory_exec)
+(type oplus_hal_handlefactory_service)
+(roletype object_r oplus_hal_handlefactory_service)
+
+(typeattribute hal_handlefactory)
+(typeattribute hal_handlefactory_client)
+(typeattribute hal_handlefactory_server)
+
+(typeattributeset domain (oplus_hal_handlefactory))
+(typeattributeset halserverdomain (oplus_hal_handlefactory))
+(typeattributeset mlstrustedsubject (oplus_hal_handlefactory))
+(typeattributeset hal_handlefactory (oplus_hal_handlefactory))
+(typeattributeset hal_handlefactory_server (oplus_hal_handlefactory))
+(typeattributeset hal_handlefactory_client (stats debuglog))
+(typeattributeset file_type (oplus_hal_handlefactory_exec))
+(typeattributeset exec_type (oplus_hal_handlefactory_exec))
+(typeattributeset vendor_file_type (oplus_hal_handlefactory_exec))
+(typeattributeset hal_service_type (oplus_hal_handlefactory_service))
+(typeattributeset vendor_service (oplus_hal_handlefactory_service))
+(typeattributeset service_manager_type (oplus_hal_handlefactory_service))
+
+; Init domain transition
+(allow init_30_0 oplus_hal_handlefactory_exec (file (read getattr map execute open)))
+(allow init_30_0 oplus_hal_handlefactory (process (transition siginh rlimitinh)))
+(dontaudit init_30_0 oplus_hal_handlefactory (process (noatsecure)))
+(allow oplus_hal_handlefactory oplus_hal_handlefactory_exec (file (read getattr map execute open entrypoint)))
+(typetransition init_30_0 oplus_hal_handlefactory_exec process oplus_hal_handlefactory)
+
+; ServiceManager & Binder IPC
+(allow hal_handlefactory_server oplus_hal_handlefactory_service (service_manager (add find)))
+(allow hal_handlefactory_client oplus_hal_handlefactory_service (service_manager (find)))
+(dontaudit untrusted_app_30_0 oplus_hal_handlefactory_service (service_manager (find)))
+; adb shell integrity probes (sha256sum/getfattr on the daemon binary)
+(dontaudit shell oplus_hal_handlefactory_exec (file (read)))
+(allow hal_handlefactory_client hal_handlefactory_server (binder (call transfer)))
+(allow hal_handlefactory_server hal_handlefactory_client (binder (transfer)))
+(allow hal_handlefactory_client hal_handlefactory_server (fd (use)))
+(allow hal_handlefactory_server servicemanager_30_0 (binder (call transfer)))
+(allow servicemanager_30_0 hal_handlefactory_server (binder (call transfer)))
+(allow servicemanager_30_0 hal_handlefactory_server (dir (search)))
+(allow servicemanager_30_0 hal_handlefactory_server (file (read open)))
+(allow servicemanager_30_0 hal_handlefactory_server (process (getattr)))
+
+; Samsung power_supply nodes (read-only on A52s; sysfs_battery 0444).
+; The daemon opens by name only through the fixed 3-entry map in
+; HandleNodeBackend; no write grant is given.
+(allow oplus_hal_handlefactory sysfs (dir (search read open getattr)))
+(allow oplus_hal_handlefactory sysfs (lnk_file (read getattr)))
+(allow oplus_hal_handlefactory sysfs_battery (dir (search read open getattr)))
+(allow oplus_hal_handlefactory sysfs_battery (file (read open getattr)))
