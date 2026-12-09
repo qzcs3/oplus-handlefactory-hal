@@ -10,8 +10,13 @@ service was a generic symbolic-name → path proxy over OPlus-only nodes; this
 implementation keeps the exact donor ABI and failure semantics but only maps
 names that have a real A52s node behind them.
 
-> Status: source implemented, built, and host-tested. Integration into
-> `target/` + on-device verification pending (see `HALS-rdMap.md` HAL-M8).
+> Status: source implemented, built, host-tested, and **live on the A52s**
+> as of `v16` (2026-12-09): `vendor.handlefactory-aidl-1` runs as
+> `u:r:oplus_hal_handlefactory:s0` with `0` AVCs including the
+> `ostats_pullerd` battery probe (`realLevel = 100` read from the real
+> `/sys/class/power_supply/battery/capacity` node); the 6 unmapped donor
+> keys fail per-atom by design. Details in
+> `patches/Documentation/HALS-rdMap.md` (HAL-M8).
 
 ## Interface
 
