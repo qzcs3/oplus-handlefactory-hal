@@ -39,7 +39,7 @@ class HandleFactoryService : public BnHandleFactory {
     int fd = -1;
     const auto status = mBackend.openHandle(in_name, in_flags, &fd);
     if (status.missing) {
-      ALOGE("HandleFactory::getHandle failed! _hidl_mNamePathMap not found key: %s",
+      ALOGD("HandleFactory::getHandle missing! _hidl_mNamePathMap not found key: %s",
             in_name.c_str());
       return missingStatus();
     }
@@ -53,7 +53,7 @@ class HandleFactoryService : public BnHandleFactory {
     int32_t param = in_param;
     const auto status = mBackend.ioctlNode(in_name, in_flags, in_cmd, in_param, &result, &param);
     if (status.missing) {
-      ALOGE("HandleFactory::ioctrl failed! _hidl_mNamePathMap not found key: %s",
+      ALOGD("HandleFactory::ioctrl missing! _hidl_mNamePathMap not found key: %s",
             in_name.c_str());
       return missingStatus();
     }
@@ -72,7 +72,7 @@ class HandleFactoryService : public BnHandleFactory {
     std::string data;
     const auto status = mBackend.readNode(in_name, in_flags, &result, &data);
     if (status.missing) {
-      ALOGE("HandleFactory::read failed! _hidl_mNamePathMap not found key: %s", in_name.c_str());
+      ALOGD("HandleFactory::read missing! _hidl_mNamePathMap not found key: %s", in_name.c_str());
       return missingStatus();
     }
     if (status.error != 0) {
@@ -90,7 +90,7 @@ class HandleFactoryService : public BnHandleFactory {
     int32_t written = 0;
     const auto status = mBackend.writeNode(in_name, in_flags, in_data, &written);
     if (status.missing) {
-      ALOGE("HandleFactory::write failed! _hidl_mNamePathMap not found key: %s", in_name.c_str());
+      ALOGD("HandleFactory::write missing! _hidl_mNamePathMap not found key: %s", in_name.c_str());
       return missingStatus();
     }
     if (status.error != 0) {

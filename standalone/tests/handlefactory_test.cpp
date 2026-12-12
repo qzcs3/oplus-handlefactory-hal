@@ -157,18 +157,27 @@ int main() {
           "ioctl unmapped: missing");
   }
 
-  // --- default map: exactly the three live-backed keys ---
+  // --- default map: verified A52s-backed telemetry keys (v47) ---
   {
     const auto def = HandleNodeBackend::defaultMap();
-    check(def.size() == 3, "default map: 3 entries");
+    check(def.size() == 14, "default map: 14 entries");
     check(def.count("battery_level") && def.count("power_supply_ac_online") &&
-              def.count("power_supply_usb_online"),
+              def.count("power_supply_usb_online") && def.count("battery_ui_level") &&
+              def.count("gauge_car_c") && def.count("remaining_battery_power") &&
+              def.count("battery_typical_capacity") && def.count("brightness") &&
+              def.count("panel0_brightness_level_qcom") && def.count("cpu_index_range") &&
+              def.count("power_supply_pc_port_online") && def.count("gpu_freq_table_qual") &&
+              def.count("gpu_freq_time_qual") && def.count("power_ddr_residency"),
           "default map: expected keys");
-    check(def.count("battery_dod") == 0 && def.count("battery_ui_level") == 0 &&
-              def.count("usb_input_voltage") == 0 && def.count("remaining_battery_power") == 0 &&
-              def.count("power_supply_pc_port_online") == 0 &&
-              def.count("battery_typical_capacity") == 0,
-          "default map: oplus-only keys absent");
+    check(def.count("panel1_brightness_level_qcom") == 0 && def.count("ufs_freq_time") == 0 &&
+              def.count("ufs_total_read_size") == 0 && def.count("ufs_total_write_size") == 0 &&
+              def.count("allocstall_ux") == 0 && def.count("battery_dod") == 0 &&
+              def.count("usb_input_voltage") == 0,
+          "default map: unsupported keys absent");
+    check(def.at("brightness") == "/sys/class/backlight/panel0-backlight/brightness" &&
+              def.at("cpu_index_range") == "/sys/devices/system/cpu/present" &&
+              def.at("gpu_freq_time_qual") == "/sys/class/kgsl/kgsl-3d0/gpu_clock_stats",
+          "default map: v47 A52s paths");
   }
 
   for (const std::string& p : {levelPath, nulPath, roPath}) ::unlink(p.c_str());

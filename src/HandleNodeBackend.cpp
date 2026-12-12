@@ -28,18 +28,32 @@ HandleNodeBackend::HandleNodeBackend() : mMap(defaultMap()) {}
 HandleNodeBackend::HandleNodeBackend(Map map) : mMap(std::move(map)) {}
 
 HandleNodeBackend::Map HandleNodeBackend::defaultMap() {
-  // Only the three keys with a real A52s 5G node. Verified live on R5CR9221AAW:
-  //   /sys/class/power_supply/battery/capacity  (sysfs_battery, 0444)
-  //   /sys/class/power_supply/ac/online         (sysfs_battery, 0444)
-  //   /sys/class/power_supply/usb/online        (sysfs_battery, 0444)
-  // The remaining ostats_pullerd keys (battery_dod, battery_typical_capacity,
-  // battery_ui_level, power_supply_pc_port_online, remaining_battery_power,
-  // usb_input_voltage) have no A52s equivalent and stay unmapped -> the donor
-  // "missing key" path. Nothing is fabricated.
+  // Keys observed from ostats_pullerd (donor: android.hardware.power.stats-impl.oplus,
+  // handlefactory.cpp). Donor paths were recovered by RE, then mapped to the
+  // closest verified A52s 5G node (root probe, v46):
+  //   battery/{capacity,charge_counter,charge_full_design}, usb/online,
+  //   panel0-backlight/brightness, cpu/present, kgsl-3d0/{freq_table_mhz,
+  //   gpu_clock_stats}, /sys/power/ddr/residency.
+  // Samsung reports charge_counter/charge_full_design in uAh (donor OPLUS nodes
+  // report mAh); values are returned raw, exactly like the donor HAL does.
+  // Keys without an A52s equivalent (panel1_backlight, ufs_*, allocstall_ux,
+  // battery_dod/soh) stay unmapped and preserve the donor missing-key
+  // exception (-3). Nothing is fabricated.
   return {
       {"battery_level", "/sys/class/power_supply/battery/capacity"},
+      {"battery_ui_level", "/sys/class/power_supply/battery/capacity"},
       {"power_supply_ac_online", "/sys/class/power_supply/ac/online"},
       {"power_supply_usb_online", "/sys/class/power_supply/usb/online"},
+      {"power_supply_pc_port_online", "/sys/class/power_supply/usb/online"},
+      {"gauge_car_c", "/sys/class/power_supply/battery/charge_counter"},
+      {"remaining_battery_power", "/sys/class/power_supply/battery/charge_counter"},
+      {"battery_typical_capacity", "/sys/class/power_supply/battery/charge_full_design"},
+      {"brightness", "/sys/class/backlight/panel0-backlight/brightness"},
+      {"panel0_brightness_level_qcom", "/sys/class/backlight/panel0-backlight/brightness"},
+      {"cpu_index_range", "/sys/devices/system/cpu/present"},
+      {"gpu_freq_table_qual", "/sys/class/kgsl/kgsl-3d0/freq_table_mhz"},
+      {"gpu_freq_time_qual", "/sys/class/kgsl/kgsl-3d0/gpu_clock_stats"},
+      {"power_ddr_residency", "/sys/power/ddr/residency"},
   };
 }
 
