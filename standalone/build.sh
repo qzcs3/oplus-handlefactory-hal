@@ -164,8 +164,8 @@ EOF
 
 echo "== host unit tests (mock nodes only) =="
 HOST_CC=""
-for c in "$TOOLCHAIN/bin/clang++" clang++ g++; do
-    [ -x "$c" ] && { HOST_CC="$c"; break; }
+for c in g++ clang++ "$TOOLCHAIN/bin/clang++"; do
+    if [ -x "$c" ] || command -v "$c" >/dev/null 2>&1; then HOST_CC="$c"; break; fi
 done
 HOST_BIN="$BUILD/handlefactory_test_host"
 if [ -n "$HOST_CC" ]; then

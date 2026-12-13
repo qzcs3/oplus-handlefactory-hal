@@ -31,21 +31,41 @@ names that have a real A52s node behind them.
 
 ## Node mapping (A52s)
 
-Only these names resolve; everything else behaves exactly like a name absent
-from the donor map (per-atom telemetry failure in `ostats_pullerd`, non-fatal):
+Plain mappings (14, `HandleNodeBackend::defaultMap()`); everything else
+behaves exactly like a name absent from the donor map (per-atom telemetry
+failure in `ostats_pullerd`, non-fatal):
 
 | Name | A52s path |
 | --- | --- |
-| `battery_level` | `/sys/class/power_supply/battery/capacity` |
+| `battery_level`, `battery_ui_level` | `/sys/class/power_supply/battery/capacity` |
 | `power_supply_ac_online` | `/sys/class/power_supply/ac/online` |
-| `power_supply_usb_online` | `/sys/class/power_supply/usb/online` |
+| `power_supply_usb_online`, `power_supply_pc_port_online` | `/sys/class/power_supply/usb/online` |
+| `gauge_car_c`, `remaining_battery_power` | `/sys/class/power_supply/battery/charge_counter` (µAh on Samsung, mAh on donor — returned raw, as the donor does) |
+| `battery_typical_capacity` | `/sys/class/power_supply/battery/charge_full_design` |
+| `brightness`, `panel0_brightness_level_qcom` | `/sys/class/backlight/panel0-backlight/brightness` |
+| `cpu_index_range` | `/sys/devices/system/cpu/present` |
+| `gpu_freq_table_qual` | `/sys/class/kgsl/kgsl-3d0/freq_table_mhz` |
+| `gpu_freq_time_qual` | `/sys/class/kgsl/kgsl-3d0/gpu_clock_stats` |
+| `power_ddr_residency` | `/sys/power/ddr/residency` |
 
-The six other names `ostats_pullerd` requests (`battery_dod`,
-`battery_typical_capacity`, `battery_ui_level`, `power_supply_pc_port_online`,
-`remaining_battery_power`, `usb_input_voltage`) have no A52s equivalent and
-stay missing. No values are fabricated. Caller-supplied `flags` are masked to
-access mode + `O_NONBLOCK` (plus `O_CLOEXEC` forced), so `O_TRUNC`/`O_APPEND`
-from a client can never reach the node.
+Names with no A52s equivalent (`panel1_brightness_level_qcom`,
+`allocstall_ux`, `battery_dod`/`battery_soh`) stay missing. No values are
+fabricated.
+
+Derived (`v56`) nodes — no plain A52s file carries the donor shape, so
+`read()` synthesizes the donor-shaped content from real kernel counters
+(`getHandle`/`ioctrl`/`write` report missing, like the donor on an
+unopenable node):
+
+| Name | Derivation |
+| --- | --- |
+| `ufs_total_read_size` | `/sys/block/sda/stat` sectors-read ÷ 2048 (MiB, donor `*_size_mb` shape) |
+| `ufs_total_write_size` | `/sys/block/sda/stat` sectors-written ÷ 2048 (MiB) |
+| `ufs_freq_time` | `/sys/class/devfreq/1d84000.ufshc/trans_stat` accumulated ms per gear emitted as `active_time:<ms>\nsleep_time:<ms>` (lowest gear = sleep, higher gears = active) |
+
+Caller-supplied `flags` are masked to access mode + `O_NONBLOCK` (plus
+`O_CLOEXEC` forced), so `O_TRUNC`/`O_APPEND` from a client can never reach
+the node.
 
 ## ScopedFileDescriptor patch
 
@@ -89,7 +109,9 @@ forbidden legacy (OPlus-only) strings, the manifest shape, and
 `standalone/tests/handlefactory_test.cpp` runs against temporary files with an
 injected name→path map: mapped/unmapped reads, `-errno` open failures, NUL
 truncation, flag masking, getHandle fd validity, write counts, ioctl failure
-shape, and the exact 3-entry default map. No test touches real sysfs.
+shape, the exact 14-entry default map, and the derived `ufs_*` nodes
+(block-stat MiB conversion, trans_stat active/sleep split, missing-source
+errno). No test touches real sysfs.
 
 ## SELinux
 

@@ -173,11 +173,66 @@ int main() {
               def.count("ufs_total_read_size") == 0 && def.count("ufs_total_write_size") == 0 &&
               def.count("allocstall_ux") == 0 && def.count("battery_dod") == 0 &&
               def.count("usb_input_voltage") == 0,
-          "default map: unsupported keys absent");
+          "default map: unsupported keys absent from plain paths");
+    const HandleNodeBackend defBackend;
+    check(defBackend.isComputedNode("ufs_freq_time") &&
+              defBackend.isComputedNode("ufs_total_read_size") &&
+              defBackend.isComputedNode("ufs_total_write_size") &&
+              !defBackend.isComputedNode("battery_level"),
+          "computed nodes: ufs keys recognized separately from plain map");
     check(def.at("brightness") == "/sys/class/backlight/panel0-backlight/brightness" &&
               def.at("cpu_index_range") == "/sys/devices/system/cpu/present" &&
               def.at("gpu_freq_time_qual") == "/sys/class/kgsl/kgsl-3d0/gpu_clock_stats",
           "default map: v47 A52s paths");
+  }
+
+  // --- computed nodes: ufs sizes from block stat, freq time from trans_stat ---
+  {
+    const std::string statPath = makeTempFile(
+        " 110988 8133 8590400 113422 20649 2817 1048576 46235 0 91212 78544 11257 0 "
+        "5217880 21822\n");
+    const std::string transPath = makeTempFile(
+        "     From  :   To\n"
+        "           :  75000000 300000000   time(ms)\n"
+        "*  75000000:         0        48    158624\n"
+        "  300000000:        48         0      9880\n"
+        "Total transition : 96\n");
+    HandleNodeBackend computed(HandleNodeBackend::Map{}, statPath, transPath);
+
+    int32_t result = -1;
+    std::string data;
+    auto st = computed.readNode("ufs_total_read_size", O_RDONLY, &result, &data);
+    check(!st.missing && st.error == 0, "computed read: ufs_total_read_size ok");
+    check(data == "4194\n" && result == 5,
+          "computed read: 8590400 sectors -> 4194 MiB");
+
+    st = computed.readNode("ufs_total_write_size", O_RDONLY, &result, &data);
+    check(!st.missing && st.error == 0, "computed read: ufs_total_write_size ok");
+    check(data == "512\n" && result == 4, "computed read: 1048576 sectors -> 512 MiB");
+
+    const std::string expectedFreq = "active_time:9880\nsleep_time:158624\n";
+    st = computed.readNode("ufs_freq_time", O_RDONLY, &result, &data);
+    check(!st.missing && st.error == 0, "computed read: ufs_freq_time ok");
+    check(data == expectedFreq && result == static_cast<int32_t>(expectedFreq.size()),
+          "computed read: trans_stat -> active/sleep lines");
+
+    int fd = -1;
+    check(computed.openHandle("ufs_total_read_size", O_RDONLY, &fd).missing,
+          "computed getHandle: missing (no fd for derived value)");
+    int32_t written = 0;
+    check(computed.writeNode("ufs_freq_time", O_RDONLY, "1", &written).missing,
+          "computed write: missing");
+    int32_t ioresult = 0;
+    int32_t ioparam = 0;
+    check(computed.ioctlNode("ufs_freq_time", O_RDONLY, 0, 0, &ioresult, &ioparam).missing,
+          "computed ioctl: missing");
+
+    HandleNodeBackend broken(HandleNodeBackend::Map{}, missingPath, missingPath);
+    st = broken.readNode("ufs_total_read_size", O_RDONLY, &result, &data);
+    check(!st.missing && st.error == ENOENT, "computed read: missing source -> errno");
+
+    ::unlink(statPath.c_str());
+    ::unlink(transPath.c_str());
   }
 
   for (const std::string& p : {levelPath, nulPath, roPath}) ::unlink(p.c_str());

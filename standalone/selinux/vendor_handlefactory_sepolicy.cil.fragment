@@ -74,3 +74,10 @@
 (allow oplus_hal_handlefactory sysfs (lnk_file (read getattr)))
 (allow oplus_hal_handlefactory sysfs_battery (dir (search read open getattr)))
 (allow oplus_hal_handlefactory sysfs_battery (file (read open getattr)))
+
+; UFS derived nodes (v56): /sys/block/sda/stat counters (vendor_sysfs_scsi_host)
+; and the ufshc devfreq trans_stat source (sysfs file, vendor_sysfs_devfreq
+; dir on the /sys/class/devfreq path). Read-only.
+(allow oplus_hal_handlefactory vendor_sysfs_scsi_host (dir (search read open getattr)))
+(allow oplus_hal_handlefactory vendor_sysfs_scsi_host (file (read open getattr)))
+(allow oplus_hal_handlefactory vendor_sysfs_devfreq (dir (search read getattr)))
