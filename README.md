@@ -142,3 +142,15 @@ standalone/verify.sh                        offline artifact and ABI verificatio
 standalone/tests/handlefactory_test.cpp     host tests with temp-file nodes
 standalone/selinux/                         reference CIL fragment
 ```
+
+---
+
+## Target device & community
+
+Ported for **ColorOS 17.0.1 (Android 17) on the Samsung Galaxy A52s 5G
+(`a52sxq`, SM7325)** — clean-room implementation bound to the real A52s
+sysfs/hardware nodes; no donor-only nodes and no fabricated values.
+
+**Telegram**
+- Main channel: [@CoreXports](https://t.me/CoreXports)
+- Discussion group: [@CoreXHubb](https://t.me/CoreXHubb)
